@@ -2,7 +2,7 @@
 // @name         Danbooru Fullscreen Preview
 // @author       ImoutoChan
 // @icon         https://raw.githubusercontent.com/danbooru/danbooru/refs/heads/master/public/favicon.svg
-// @version      1.9.13
+// @version      1.9.14
 // @description  Left-click a thumbnail to browse posts and their related posts in a full-window viewer. Press F to add the current post to your favorites.
 // @match        https://danbooru.donmai.us/*
 // @run-at       document-end
@@ -54,9 +54,9 @@
       .favorite-burst { position: relative; display: grid; place-items: center;
         width: min(clamp(78px, 10vw, 108px), 84cqmin); aspect-ratio: 1; animation: favorite-fade 820ms both; }
       .favorite-heart, .favorite-particle { font: 700 var(--heart-size, min(clamp(54px, 8vw, 80px), 72cqmin))/1 "Segoe UI Symbol", system-ui, sans-serif;
-        color: #ff9bbd; background: linear-gradient(155deg, #fff3f8 12%, #ffc0d6 38%, var(--heart-color, #ff528a) 83%);
+        color: #ffbbda; background: linear-gradient(150deg, #fffbfd 8%, #ffaad2 36%, var(--heart-color, #ff4087) 84%);
         background-clip: text; -webkit-text-fill-color: transparent;
-        filter: drop-shadow(0 2px 8px #3b1425d9) drop-shadow(0 0 12px #ff65929c); }
+        filter: drop-shadow(0 2px 5px #50122ddd) drop-shadow(0 0 13px #ff71a8e6); }
       .favorite-heart { position: relative; animation: favorite-pop 440ms cubic-bezier(.2,.8,.2,1) both; }
       .favorite-particle { animation: favorite-fly var(--flight-time) linear var(--flight-delay) both; }
       .favorite-burst::before { content: ''; position: absolute; inset: 10%;
@@ -74,7 +74,7 @@
       @keyframes favorite-fly {
         0% { opacity: 0; translate: 0 0; rotate: 0deg; scale: .55; }
         14% { opacity: 1; translate: calc(var(--flight-x) * .12) calc(var(--flight-y) * .12); scale: .95; }
-        70% { opacity: 1; scale: 1.05; }
+        82% { opacity: 1; scale: 1.08; }
         100% { opacity: 0; translate: var(--flight-x) var(--flight-y); rotate: var(--flight-turn); scale: .6; }
       }
       @keyframes favorite-hold { from, to { opacity: 1; } }
@@ -820,21 +820,24 @@
     if (now - lastFavoriteScatter < 72) return;
     lastFavoriteScatter = now;
 
-    const shortSide = Math.min(favoriteConfirmation.clientWidth, favoriteConfirmation.clientHeight);
-    const spread = Math.min(120, shortSide * 0.31);
-    const size = Math.min(34, shortSide * 0.2);
+    const width = favoriteConfirmation.clientWidth;
+    const height = favoriteConfirmation.clientHeight;
+    const size = Math.min(40, Math.min(width, height) * 0.22);
+    const edgeMargin = size * 0.8;
+    const spreadX = Math.min(240, width * 0.42, width / 2 - edgeMargin);
+    const spreadY = Math.min(210, height * 0.42, height / 2 - edgeMargin);
     const phase = Math.random() * 2 * Math.PI;
-    const colors = ['#ff528a', '#ff8cb4', '#e757a6'];
+    const colors = ['#ff2476', '#ff557f', '#ee40bb'];
     for (const [index, color] of colors.entries()) {
       const angle = phase + 2 * Math.PI * index / colors.length;
-      const distance = spread * (0.73 + Math.random() * 0.32);
+      const reach = 0.78 + Math.random() * 0.22;
       const heart = element('span', '♥', 'favorite-particle');
       heart.style.setProperty('--heart-color', color);
       heart.style.setProperty('--heart-size', Math.round(size * (0.68 + Math.random() * 0.32)) + 'px');
-      heart.style.setProperty('--flight-x', Math.round(Math.cos(angle) * distance) + 'px');
-      heart.style.setProperty('--flight-y', Math.round(Math.sin(angle) * distance) + 'px');
+      heart.style.setProperty('--flight-x', Math.round(Math.cos(angle) * reach * spreadX) + 'px');
+      heart.style.setProperty('--flight-y', Math.round(Math.sin(angle) * reach * spreadY) + 'px');
       heart.style.setProperty('--flight-turn', Math.round(Math.cos(angle) * 28) + 'deg');
-      heart.style.setProperty('--flight-time', Math.round(790 + Math.random() * 200) + 'ms');
+      heart.style.setProperty('--flight-time', Math.round(900 + Math.random() * 200) + 'ms');
       heart.style.setProperty('--flight-delay', index * 24 + 'ms');
       heart.addEventListener('animationend', () => heart.remove(), { once: true });
       favoriteConfirmation.append(heart);
