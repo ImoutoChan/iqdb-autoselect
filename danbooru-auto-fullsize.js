@@ -2,7 +2,8 @@
 //
 // @name           DanbooruAutoFullsize
 // @author         ImoutoChan
-// @version        2.5
+// @icon           https://raw.githubusercontent.com/danbooru/danbooru/refs/heads/master/public/favicon.svg
+// @version        2.6
 // @description    Auto load fullsize image
 //
 // @include        https://danbooru.donmai.us/posts/*

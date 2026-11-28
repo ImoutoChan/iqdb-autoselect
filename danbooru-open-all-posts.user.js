@@ -1,8 +1,9 @@
 // ==UserScript==
 // @name         Danbooru Open All Posts
-// @version      1.4
+// @version      1.5
 // @description  Add a button to open all posts in tabs
 // @author       ImoutoChan
+// @icon         https://raw.githubusercontent.com/danbooru/danbooru/refs/heads/master/public/favicon.svg
 // @match        https://danbooru.donmai.us/posts*
 // @downloadURL  https://github.com/ImoutoChan/iqdb-autoselect/raw/master/danbooru-open-all-posts.user.js
 // @updateURL    https://github.com/ImoutoChan/iqdb-autoselect/raw/master/danbooru-open-all-posts.user.js
