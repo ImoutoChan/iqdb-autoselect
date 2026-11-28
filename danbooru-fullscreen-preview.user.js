@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Danbooru Fullscreen Preview
 // @author       ImoutoChan
-// @version      1.9.5
+// @version      1.9.6
 // @description  Left-click a thumbnail to browse posts and their related posts in a full-window viewer. Press F to add the current post to your favorites.
 // @match        https://danbooru.donmai.us/*
 // @run-at       document-end
@@ -19,6 +19,7 @@
   const EDGE_WIDTH = 'clamp(26px, 4vw, 72px)';
   const HISTORY_KEY = 'danbooru-fullscreen-preview';
   const CARD = '#posts .post-preview[data-id]';
+  const THUMBNAIL = 'img.post-preview-image, .post-preview-link img';
   const BLOCKED = '.blacklisted-active, .blacklisted-hidden, .blacklisted-blurred, [hidden]';
 
   const host = document.createElement('div');
@@ -221,7 +222,7 @@
   function thumbnailAt(target, x, y) {
     const card = target?.closest?.(CARD);
     if (!card || !available(card)) return null;
-    const image = card.querySelector('img.post-preview-image, .post-preview-link img');
+    const image = card.querySelector(THUMBNAIL);
     if (!image?.naturalWidth || !image.naturalHeight || !target.contains(image)) return null;
     const css = getComputedStyle(image);
     if (css.visibility !== 'visible') return null;
@@ -268,6 +269,14 @@
   }
 
   function currentId() { return relatedId ?? cards[index]?.dataset.id; }
+
+  function copyImoutoClasses(image) {
+    const card = relatedId ? cards.find(card => card.dataset.id === relatedId) : cards[index];
+    const thumbnail = card?.querySelector(THUMBNAIL);
+    const isImoutoClass = name => name.startsWith('imouto');
+    image.classList.remove(...[...image.classList].filter(isImoutoClass));
+    if (thumbnail) image.classList.add(...[...thumbnail.classList].filter(isImoutoClass));
+  }
 
   function updateHistory(postId) {
     const resultId = cards[index].dataset.id;
@@ -753,7 +762,10 @@
       await image.decode();
       if (cache.get(id) !== entry) return;
       image.style.setProperty('--aspect', image.naturalWidth / image.naturalHeight);
-      if (stage.firstElementChild === entry.node && currentId() === id) entry.node.replaceWith(image);
+      if (stage.firstElementChild === entry.node && currentId() === id) {
+        copyImoutoClasses(image);
+        entry.node.replaceWith(image);
+      }
       entry.node = image;
     } catch {
       // A missing or undecodable original leaves the loaded sample available.
@@ -811,6 +823,7 @@
       await ready;
       if (token !== generation) return;
       const node = cache.get(id).node;
+      if (node instanceof HTMLImageElement) copyImoutoClasses(node);
       stage.replaceChildren(node);
       status.textContent = '';
       if (node instanceof HTMLVideoElement) node.play().catch(() => {});
