@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Danbooru Fullscreen Preview
 // @author       ImoutoChan
-// @version      1.9.11
+// @version      1.9.12
 // @description  Left-click a thumbnail to browse posts and their related posts in a full-window viewer. Press F to add the current post to your favorites.
 // @match        https://danbooru.donmai.us/*
 // @run-at       document-end
@@ -36,25 +36,28 @@
       }
       dialog::backdrop { background: #0a0b0f; }
       [hidden] { display: none !important; }
-      .stage, .favorite-confirmation { position: absolute; inset: 10px var(--edge) 62px;
-        display: grid; place-items: center; }
-      .stage { grid-template: 100% / 100%; container-type: size; }
-      .stage > * { display: block; object-fit: contain;
+      .stage { position: absolute; inset: 10px var(--edge) 62px; display: grid;
+        place-items: center; grid-template: 100% / 100%; container-type: size; }
+      .stage-media { position: relative; }
+      .stage-media:not(:has(> img, > video)) { width: min(100cqw, 160px); height: min(100cqh, 160px);
+        pointer-events: none; }
+      .stage-media > :is(img, video) { display: block; object-fit: contain;
         width: min(100cqw, calc(100cqh * var(--aspect)));
         height: min(100cqh, calc(100cqw / var(--aspect))); }
-      .stage > img:is(.imoutoExtHide, .imoutoExtRelativeHide):not(:hover) {
+      .stage-media > img:is(.imoutoExtHide, .imoutoExtRelativeHide):not(:hover) {
         opacity: 0.6; outline: 3px solid red; outline-offset: -3px; }
-      .stage > img.imoutoExtRelativeHide:not(:hover) { outline-color: green; }
-      .favorite-confirmation { pointer-events: none; z-index: 1; }
+      .stage-media > img.imoutoExtRelativeHide:not(:hover) { outline-color: green; }
+      .favorite-confirmation { position: absolute; inset: 0; display: grid; place-items: center;
+        overflow: hidden; container-type: size; pointer-events: none; z-index: 1; }
       .favorite-confirmation > * { grid-area: 1 / 1; }
       .favorite-burst { position: relative; display: grid; place-items: center;
-        width: clamp(78px, 10vw, 108px); aspect-ratio: 1; animation: favorite-fade 820ms both; }
-      .favorite-heart, .favorite-particle { font: 700 var(--heart-size, clamp(54px, 8vw, 80px))/1 "Segoe UI Symbol", system-ui, sans-serif;
+        width: min(clamp(78px, 10vw, 108px), 84cqmin); aspect-ratio: 1; animation: favorite-fade 820ms both; }
+      .favorite-heart, .favorite-particle { font: 700 var(--heart-size, min(clamp(54px, 8vw, 80px), 72cqmin))/1 "Segoe UI Symbol", system-ui, sans-serif;
         color: #ff9bbd; background: linear-gradient(155deg, #fff3f8 12%, #ffc0d6 38%, var(--heart-color, #ff528a) 83%);
         background-clip: text; -webkit-text-fill-color: transparent;
         filter: drop-shadow(0 2px 8px #3b1425d9) drop-shadow(0 0 12px #ff65929c); }
       .favorite-heart { position: relative; animation: favorite-pop 440ms cubic-bezier(.2,.8,.2,1) both; }
-      .favorite-particle { animation: favorite-fly var(--flight-time) cubic-bezier(.17,.67,.29,1) var(--flight-delay) both; }
+      .favorite-particle { animation: favorite-fly var(--flight-time) linear var(--flight-delay) both; }
       .favorite-burst::before { content: ''; position: absolute; inset: 10%;
         border: 1px solid #ffc2db; border-radius: 50%; box-shadow: 0 0 16px #ff8ab88c;
         animation: favorite-ring 680ms cubic-bezier(.16,1,.3,1) both; }
@@ -68,10 +71,10 @@
       @keyframes favorite-spark {
         0% { opacity: 0; scale: .45; } 22% { opacity: .95; } 100% { opacity: 0; scale: 1.35; } }
       @keyframes favorite-fly {
-        0% { opacity: 0; translate: 0 0; rotate: 0deg; scale: .3; }
-        20% { opacity: 1; scale: 1.12; }
-        65% { opacity: .95; scale: 1; }
-        100% { opacity: 0; translate: var(--flight-x) var(--flight-y); rotate: var(--flight-turn); scale: .45; }
+        0% { opacity: 0; translate: 0 0; rotate: 0deg; scale: .55; }
+        14% { opacity: 1; translate: calc(var(--flight-x) * .12) calc(var(--flight-y) * .12); scale: .95; }
+        70% { opacity: 1; scale: 1.05; }
+        100% { opacity: 0; translate: var(--flight-x) var(--flight-y); rotate: var(--flight-turn); scale: .6; }
       }
       @keyframes favorite-hold { from, to { opacity: 1; } }
       @media (prefers-reduced-motion: reduce) {
@@ -101,7 +104,7 @@
         --panel: min(clamp(190px, var(--preferred-panel, var(--default-panel)), var(--max-panel)),
                      calc(100% - 2 * var(--edge) - 14px));
       }
-      dialog.details-open :is(.stage, .favorite-confirmation) { left: calc(var(--edge) + var(--panel) + 14px); }
+      dialog.details-open .stage { left: calc(var(--edge) + var(--panel) + 14px); }
       .panel-grip { position: absolute; left: calc(var(--edge) + var(--panel)); top: 12px; bottom: 62px;
         width: 14px; display: grid; place-items: center; cursor: col-resize; touch-action: none; user-select: none; }
       .panel-grip::after { content: ''; width: 3px; height: 38px; border-radius: 4px; background: #ffffff48; }
@@ -150,13 +153,15 @@
       footer button { padding-inline: 9px; }
       @media (max-width: 720px) {
         dialog { --default-panel: 310px; --max-panel: 100vw; }
-        dialog.details-open :is(.stage, .favorite-confirmation) { left: var(--edge); }
+        dialog.details-open .stage { left: var(--edge); }
         footer { flex-wrap: wrap; justify-content: center; width: max-content; }
-        .stage, .favorite-confirmation, aside, .panel-grip { bottom: 90px; }
+        .stage, aside, .panel-grip { bottom: 90px; }
       }
     </style>
     <dialog lang="en" aria-label="Danbooru post viewer">
-      <div class="stage"></div>
+      <div class="stage"><div class="stage-media">
+        <div class="favorite-confirmation" aria-hidden="true"></div>
+      </div></div>
       <aside id="post-panel" aria-label="Post details" hidden>
         <section hidden><h3>Related posts</h3><ul class="relations" aria-label="Related post tree"></ul></section>
         <section><h3>Details</h3>
@@ -172,16 +177,17 @@
         <button class="origin" title="Return to the original search result" hidden></button>
         <button class="details" aria-controls="post-panel">Details</button>
         <button class="fav" title="Add to favorites (F)"></button></footer>
-      <div class="favorite-confirmation" aria-hidden="true"></div>
       <output class="feedback" role="status"></output>
       <output class="loading" role="status"></output>
     </dialog>`;
   document.body.append(host);
   const dialog = root.querySelector('dialog');
   const stage = root.querySelector('.stage');
+  const stageMedia = root.querySelector('.stage-media');
   const status = root.querySelector('.loading');
   const feedback = root.querySelector('.feedback');
   const favoriteConfirmation = root.querySelector('.favorite-confirmation');
+  let lastFavoriteScatter = -Infinity;
   const link = root.querySelector('footer a');
   const panel = root.querySelector('aside');
   const grip = root.querySelector('.panel-grip');
@@ -719,7 +725,7 @@
     dialog.close();
     favoriteConfirmation.replaceChildren();
     closing = false;
-    stage.replaceChildren();
+    stageMedia.querySelector('img, video')?.remove();
     for (const id of cache.keys()) discard(id);
     cards = [];
     index = -1;
@@ -796,32 +802,39 @@
   function showFavoriteConfirmation(repeated = false) {
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const alreadyAnimating = favoriteConfirmation.childElementCount > 0;
-    if (!alreadyAnimating || reducedMotion) {
+    if (reducedMotion || !favoriteConfirmation.querySelector('.favorite-burst')) {
       const burst = element('span', '', 'favorite-burst');
       burst.append(element('span', '♥', 'favorite-heart'));
       burst.addEventListener('animationend', event => {
         if (event.target === burst && !event.pseudoElement) burst.remove();
       });
-      favoriteConfirmation.replaceChildren(burst);
+      if (reducedMotion) favoriteConfirmation.replaceChildren(burst);
+      else favoriteConfirmation.prepend(burst);
     }
     if (!reducedMotion && (alreadyAnimating || repeated)) scatterFavoriteHearts();
   }
 
   function scatterFavoriteHearts() {
-    if (favoriteConfirmation.childElementCount >= 30) return;
-    const spread = Math.min(168, favoriteConfirmation.clientWidth / 4, favoriteConfirmation.clientHeight / 3);
-    const colors = ['#ff528a', '#ff657c', '#ff8cb4', '#e757a6', '#ff7e87'];
+    const now = performance.now();
+    if (now - lastFavoriteScatter < 72) return;
+    lastFavoriteScatter = now;
+
+    const shortSide = Math.min(favoriteConfirmation.clientWidth, favoriteConfirmation.clientHeight);
+    const spread = Math.min(120, shortSide * 0.31);
+    const size = Math.min(34, shortSide * 0.2);
+    const phase = Math.random() * 2 * Math.PI;
+    const colors = ['#ff528a', '#ff8cb4', '#e757a6'];
     for (const [index, color] of colors.entries()) {
-      const angle = Math.PI * ((index + 0.2 + Math.random() * 0.6) / colors.length - 1);
-      const distance = spread * (0.72 + Math.random() * 0.5);
+      const angle = phase + 2 * Math.PI * index / colors.length;
+      const distance = spread * (0.73 + Math.random() * 0.32);
       const heart = element('span', '♥', 'favorite-particle');
       heart.style.setProperty('--heart-color', color);
-      heart.style.setProperty('--heart-size', Math.round(17 + Math.random() * 19) + 'px');
+      heart.style.setProperty('--heart-size', Math.round(size * (0.68 + Math.random() * 0.32)) + 'px');
       heart.style.setProperty('--flight-x', Math.round(Math.cos(angle) * distance) + 'px');
-      heart.style.setProperty('--flight-y', Math.round(Math.sin(angle) * distance - spread * 0.18) + 'px');
+      heart.style.setProperty('--flight-y', Math.round(Math.sin(angle) * distance) + 'px');
       heart.style.setProperty('--flight-turn', Math.round(Math.cos(angle) * 28) + 'deg');
-      heart.style.setProperty('--flight-time', Math.round(710 + Math.random() * 200) + 'ms');
-      heart.style.setProperty('--flight-delay', index * 20 + 'ms');
+      heart.style.setProperty('--flight-time', Math.round(790 + Math.random() * 200) + 'ms');
+      heart.style.setProperty('--flight-delay', index * 24 + 'ms');
       heart.addEventListener('animationend', () => heart.remove(), { once: true });
       favoriteConfirmation.append(heart);
     }
@@ -852,7 +865,7 @@
       await image.decode();
       if (cache.get(id) !== entry) return;
       image.style.setProperty('--aspect', image.naturalWidth / image.naturalHeight);
-      if (stage.firstElementChild === entry.node && currentId() === id) {
+      if (entry.node.parentElement === stageMedia && currentId() === id) {
         copyImoutoClasses(image);
         entry.node.replaceWith(image);
       }
@@ -893,8 +906,9 @@
     favoriteConfirmation.replaceChildren();
     const id = currentId();
     const nearby = cards.slice(Math.max(0, index - 1), index + 2).map(card => card.dataset.id);
-    stage.querySelector('video')?.pause();
-    stage.replaceChildren();
+    const previousMedia = stageMedia.querySelector('img, video');
+    if (previousMedia instanceof HTMLVideoElement) previousMedia.pause();
+    previousMedia?.remove();
     root.querySelector('.count').textContent = (index + 1) + ' / ' + cards.length;
     link.href = '/posts/' + id;
     updateHistory(id);
@@ -915,7 +929,7 @@
       if (token !== generation) return;
       const node = cache.get(id).node;
       if (node instanceof HTMLImageElement) copyImoutoClasses(node);
-      stage.replaceChildren(node);
+      stageMedia.append(node);
       status.textContent = '';
       if (node instanceof HTMLVideoElement) node.play().catch(() => {});
       if (pendingOriginals.has(id)) pumpPreloads();
@@ -1018,7 +1032,7 @@
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key) && event.code !== 'KeyF') return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    if (event.code === 'KeyF') { if (!event.repeat) setFavorite(true); }
+    if (event.code === 'KeyF') { if (!event.repeat || favoriteShown(currentId())) setFavorite(true); }
     else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') stepFamily(event.key === 'ArrowUp' ? -1 : 1);
     else step(event.key === 'ArrowLeft' ? -1 : 1);
   }, true);
