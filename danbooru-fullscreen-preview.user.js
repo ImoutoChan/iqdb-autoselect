@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Danbooru Fullscreen Preview
 // @author       ImoutoChan
-// @version      1.9.6
+// @version      1.9.7
 // @description  Left-click a thumbnail to browse posts and their related posts in a full-window viewer. Press F to add the current post to your favorites.
 // @match        https://danbooru.donmai.us/*
 // @run-at       document-end
@@ -301,16 +301,29 @@
     if (!card || !open(card, preview.postId)) location.reload();
   }
 
+  async function writePostId(id, removal) {
+    try {
+      if (removal && typeof ClipboardItem === 'function') {
+        // Start the write during the click and provide the ID only after removal succeeds.
+        const text = removal.then(() => new Blob([id], { type: 'text/plain' }));
+        text.catch(() => {});
+        await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })]);
+      } else {
+        if (removal) await removal;
+        await navigator.clipboard.writeText(id);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   copyId.addEventListener('click', async () => {
     const id = currentId();
     if (!id) return;
     const token = generation;
-    try {
-      await navigator.clipboard.writeText(id);
-      if (token === generation) copyId.textContent = 'Copied';
-    } catch {
-      if (token === generation) copyId.textContent = 'Copy failed';
-    }
+    const copied = await writePostId(id);
+    if (token === generation) copyId.textContent = copied ? 'Copied' : 'Copy failed';
   });
 
   function element(tag, text, className) {
@@ -842,38 +855,51 @@
     render();
   }
 
+  async function requestFavorite(id, shouldSave) {
+    const token = document.querySelector('meta[name="csrf-token"]')?.content;
+    const response = await fetch(shouldSave ? '/favorites.json' : '/favorites/' + id + '.json', {
+      method: shouldSave ? 'POST' : 'DELETE', credentials: 'same-origin',
+      headers: { Accept: 'application/json', ...(token ? { 'X-CSRF-Token': token } : {}) },
+      body: shouldSave ? new URLSearchParams({ post_id: id }) : undefined
+    });
+    if ([401, 403].includes(response.status)) throw new Error('Check that you are signed in to Danbooru and that your account can edit favorites.');
+    if (!response.ok) {
+      const detail = await response.text();
+      if (!shouldSave || response.status !== 422 || !/already favorited/i.test(detail)) {
+        const action = shouldSave ? 'add this post to favorites' : 'remove this post from favorites';
+        throw new Error('Could not ' + action + ' · HTTP ' + response.status);
+      }
+    } else if (response.status !== 204 && !response.headers.get('content-type')?.includes('json')) {
+      throw new Error('Check that you are signed in to Danbooru and try again.');
+    }
+  }
+
   async function setFavorite(shouldSave) {
     const id = currentId();
     if (!id || saving.has(id) || shouldSave === saved.has(id)) return;
+    const token = generation;
     saving.set(id, shouldSave);
     feedback.textContent = '';
     updateFavorite();
+    const request = requestFavorite(id, shouldSave);
+    const copying = shouldSave ? null : writePostId(id, request);
     try {
-      const token = document.querySelector('meta[name="csrf-token"]')?.content;
-      const response = await fetch(shouldSave ? '/favorites.json' : '/favorites/' + id + '.json', {
-        method: shouldSave ? 'POST' : 'DELETE', credentials: 'same-origin',
-        headers: { Accept: 'application/json', ...(token ? { 'X-CSRF-Token': token } : {}) },
-        body: shouldSave ? new URLSearchParams({ post_id: id }) : undefined
-      });
-      if ([401, 403].includes(response.status)) throw new Error('Check that you are signed in to Danbooru and that your account can edit favorites.');
-      if (!response.ok) {
-        const detail = await response.text();
-        if (!shouldSave || response.status !== 422 || !/already favorited/i.test(detail)) {
-          const action = shouldSave ? 'add this post to favorites' : 'remove this post from favorites';
-          throw new Error('Could not ' + action + ' · HTTP ' + response.status);
-        }
-      } else if (response.status !== 204 && !response.headers.get('content-type')?.includes('json')) {
-        throw new Error('Check that you are signed in to Danbooru and try again.');
-      }
+      await request;
       favoriteRevisions.set(id, (favoriteRevisions.get(id) || 0) + 1);
       if (shouldSave) saved.add(id);
       else saved.delete(id);
     } catch (error) {
       if (id === currentId()) feedback.textContent = error.message;
+      return;
     } finally {
       saving.delete(id);
       updateFavorite(id);
     }
+    if (!copying) return;
+    const copied = await copying;
+    if (token !== generation) return;
+    copyId.textContent = copied ? 'Copied' : 'Copy failed';
+    feedback.textContent = copied ? 'Post ID copied' : 'Could not copy post ID';
   }
 
   dialog.addEventListener('wheel', event => {
