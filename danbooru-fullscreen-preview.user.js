@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Danbooru Fullscreen Preview
 // @author       ImoutoChan
-// @version      1.9.10
+// @version      1.9.11
 // @description  Left-click a thumbnail to browse posts and their related posts in a full-window viewer. Press F to add the current post to your favorites.
 // @match        https://danbooru.donmai.us/*
 // @run-at       document-end
@@ -46,13 +46,15 @@
         opacity: 0.6; outline: 3px solid red; outline-offset: -3px; }
       .stage > img.imoutoExtRelativeHide:not(:hover) { outline-color: green; }
       .favorite-confirmation { pointer-events: none; z-index: 1; }
+      .favorite-confirmation > * { grid-area: 1 / 1; }
       .favorite-burst { position: relative; display: grid; place-items: center;
         width: clamp(78px, 10vw, 108px); aspect-ratio: 1; animation: favorite-fade 820ms both; }
-      .favorite-heart { position: relative; font: 700 clamp(54px, 8vw, 80px)/1 "Segoe UI Symbol", system-ui, sans-serif;
-        color: #ff9bbd; background: linear-gradient(155deg, #fff3f8 12%, #ffc0d6 38%, #ff528a 83%);
+      .favorite-heart, .favorite-particle { font: 700 var(--heart-size, clamp(54px, 8vw, 80px))/1 "Segoe UI Symbol", system-ui, sans-serif;
+        color: #ff9bbd; background: linear-gradient(155deg, #fff3f8 12%, #ffc0d6 38%, var(--heart-color, #ff528a) 83%);
         background-clip: text; -webkit-text-fill-color: transparent;
-        filter: drop-shadow(0 2px 8px #3b1425d9) drop-shadow(0 0 12px #ff65929c);
-        animation: favorite-pop 440ms cubic-bezier(.2,.8,.2,1) both; }
+        filter: drop-shadow(0 2px 8px #3b1425d9) drop-shadow(0 0 12px #ff65929c); }
+      .favorite-heart { position: relative; animation: favorite-pop 440ms cubic-bezier(.2,.8,.2,1) both; }
+      .favorite-particle { animation: favorite-fly var(--flight-time) cubic-bezier(.17,.67,.29,1) var(--flight-delay) both; }
       .favorite-burst::before { content: ''; position: absolute; inset: 10%;
         border: 1px solid #ffc2db; border-radius: 50%; box-shadow: 0 0 16px #ff8ab88c;
         animation: favorite-ring 680ms cubic-bezier(.16,1,.3,1) both; }
@@ -65,10 +67,17 @@
       @keyframes favorite-ring { 0% { opacity: .8; scale: .55; } 100% { opacity: 0; scale: 1.5; } }
       @keyframes favorite-spark {
         0% { opacity: 0; scale: .45; } 22% { opacity: .95; } 100% { opacity: 0; scale: 1.35; } }
+      @keyframes favorite-fly {
+        0% { opacity: 0; translate: 0 0; rotate: 0deg; scale: .3; }
+        20% { opacity: 1; scale: 1.12; }
+        65% { opacity: .95; scale: 1; }
+        100% { opacity: 0; translate: var(--flight-x) var(--flight-y); rotate: var(--flight-turn); scale: .45; }
+      }
       @keyframes favorite-hold { from, to { opacity: 1; } }
       @media (prefers-reduced-motion: reduce) {
         .favorite-burst { animation-name: favorite-hold; }
         .favorite-heart { animation: none; }
+        .favorite-particle { visibility: hidden; }
         .favorite-burst::before, .favorite-burst::after { display: none; }
       }
       footer { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
@@ -243,6 +252,7 @@
   const saved = new Set();
   const saving = new Map();
   const favoriteRevisions = new Map();
+  let repeatWhileSaving = false;
   let cards = [], index = -1, generation = 0;
   let lastWheel = -Infinity, wheelSum = 0, lastInput = -Infinity;
 
@@ -783,13 +793,38 @@
     fav.textContent = fav.disabled ? 'Saving…' : isSaved ? '♥ Favorited' : '♡ Favorite · F';
   }
 
-  function showFavoriteConfirmation() {
-    const burst = element('span', '', 'favorite-burst');
-    burst.append(element('span', '♥', 'favorite-heart'));
-    burst.addEventListener('animationend', event => {
-      if (event.target === burst && !event.pseudoElement) burst.remove();
-    });
-    favoriteConfirmation.replaceChildren(burst);
+  function showFavoriteConfirmation(repeated = false) {
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const alreadyAnimating = favoriteConfirmation.childElementCount > 0;
+    if (!alreadyAnimating || reducedMotion) {
+      const burst = element('span', '', 'favorite-burst');
+      burst.append(element('span', '♥', 'favorite-heart'));
+      burst.addEventListener('animationend', event => {
+        if (event.target === burst && !event.pseudoElement) burst.remove();
+      });
+      favoriteConfirmation.replaceChildren(burst);
+    }
+    if (!reducedMotion && (alreadyAnimating || repeated)) scatterFavoriteHearts();
+  }
+
+  function scatterFavoriteHearts() {
+    if (favoriteConfirmation.childElementCount >= 30) return;
+    const spread = Math.min(168, favoriteConfirmation.clientWidth / 4, favoriteConfirmation.clientHeight / 3);
+    const colors = ['#ff528a', '#ff657c', '#ff8cb4', '#e757a6', '#ff7e87'];
+    for (const [index, color] of colors.entries()) {
+      const angle = Math.PI * ((index + 0.2 + Math.random() * 0.6) / colors.length - 1);
+      const distance = spread * (0.72 + Math.random() * 0.5);
+      const heart = element('span', '♥', 'favorite-particle');
+      heart.style.setProperty('--heart-color', color);
+      heart.style.setProperty('--heart-size', Math.round(17 + Math.random() * 19) + 'px');
+      heart.style.setProperty('--flight-x', Math.round(Math.cos(angle) * distance) + 'px');
+      heart.style.setProperty('--flight-y', Math.round(Math.sin(angle) * distance - spread * 0.18) + 'px');
+      heart.style.setProperty('--flight-turn', Math.round(Math.cos(angle) * 28) + 'deg');
+      heart.style.setProperty('--flight-time', Math.round(710 + Math.random() * 200) + 'ms');
+      heart.style.setProperty('--flight-delay', index * 20 + 'ms');
+      heart.addEventListener('animationend', () => heart.remove(), { once: true });
+      favoriteConfirmation.append(heart);
+    }
   }
 
   // Walk links breadth-first. Shared promises let a click use work already in flight.
@@ -915,22 +950,29 @@
     } else if (response.status !== 204 && !response.headers.get('content-type')?.includes('json')) {
       throw new Error('Check that you are signed in to Danbooru and try again.');
     }
-    return response.ok;
   }
 
   async function setFavorite(shouldSave) {
     const id = currentId();
-    if (!id || saving.has(id) || shouldSave === saved.has(id)) return;
+    if (!id) return;
+    if (saving.has(id)) {
+      if (shouldSave && saving.get(id)) repeatWhileSaving = true;
+      return;
+    }
+    if (shouldSave === saved.has(id)) {
+      if (shouldSave) showFavoriteConfirmation();
+      return;
+    }
     const token = generation;
+    repeatWhileSaving = false;
     saving.set(id, shouldSave);
     favoriteConfirmation.replaceChildren();
     feedback.textContent = '';
     updateFavorite();
     const request = requestFavorite(id, shouldSave);
     const copying = shouldSave ? null : writePostId(id, request);
-    let changed;
     try {
-      changed = await request;
+      await request;
       favoriteRevisions.set(id, (favoriteRevisions.get(id) || 0) + 1);
       if (shouldSave) saved.add(id);
       else saved.delete(id);
@@ -942,7 +984,7 @@
       updateFavorite(id);
     }
     if (shouldSave) {
-      if (changed && token === generation) showFavoriteConfirmation();
+      if (token === generation) showFavoriteConfirmation(repeatWhileSaving);
       return;
     }
     const copied = await copying;
