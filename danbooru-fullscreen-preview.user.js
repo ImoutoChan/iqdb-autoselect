@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Danbooru Fullscreen Preview
 // @author       ImoutoChan
-// @version      1.9.9
+// @version      1.9.10
 // @description  Left-click a thumbnail to browse posts and their related posts in a full-window viewer. Press F to add the current post to your favorites.
 // @match        https://danbooru.donmai.us/*
 // @run-at       document-end
@@ -36,20 +36,41 @@
       }
       dialog::backdrop { background: #0a0b0f; }
       [hidden] { display: none !important; }
-      .stage { position: absolute; inset: 10px var(--edge) 62px; display: grid;
-        place-items: center; grid-template: 100% / 100%; container-type: size; }
+      .stage, .favorite-confirmation { position: absolute; inset: 10px var(--edge) 62px;
+        display: grid; place-items: center; }
+      .stage { grid-template: 100% / 100%; container-type: size; }
       .stage > * { display: block; object-fit: contain;
         width: min(100cqw, calc(100cqh * var(--aspect)));
         height: min(100cqh, calc(100cqw / var(--aspect))); }
       .stage > img:is(.imoutoExtHide, .imoutoExtRelativeHide):not(:hover) {
         opacity: 0.6; outline: 3px solid red; outline-offset: -3px; }
       .stage > img.imoutoExtRelativeHide:not(:hover) { outline-color: green; }
-      .favorite-confirmation { position: absolute; inset: 0; display: grid; place-items: center;
-        pointer-events: none; z-index: 1; }
-      .favorite-confirmation span { display: grid; place-items: center; box-sizing: border-box;
-        width: clamp(80px, 12vw, 112px); aspect-ratio: 1; border-radius: 50%; opacity: 0;
-        color: #ffabc6; background: #241621f2; border: 1px solid #ffabc690;
-        box-shadow: 0 0 32px #ff7dac60; font: 700 clamp(48px, 7vw, 66px)/1 "Segoe UI Symbol", system-ui, sans-serif; }
+      .favorite-confirmation { pointer-events: none; z-index: 1; }
+      .favorite-burst { position: relative; display: grid; place-items: center;
+        width: clamp(78px, 10vw, 108px); aspect-ratio: 1; animation: favorite-fade 820ms both; }
+      .favorite-heart { position: relative; font: 700 clamp(54px, 8vw, 80px)/1 "Segoe UI Symbol", system-ui, sans-serif;
+        color: #ff9bbd; background: linear-gradient(155deg, #fff3f8 12%, #ffc0d6 38%, #ff528a 83%);
+        background-clip: text; -webkit-text-fill-color: transparent;
+        filter: drop-shadow(0 2px 8px #3b1425d9) drop-shadow(0 0 12px #ff65929c);
+        animation: favorite-pop 440ms cubic-bezier(.2,.8,.2,1) both; }
+      .favorite-burst::before { content: ''; position: absolute; inset: 10%;
+        border: 1px solid #ffc2db; border-radius: 50%; box-shadow: 0 0 16px #ff8ab88c;
+        animation: favorite-ring 680ms cubic-bezier(.16,1,.3,1) both; }
+      .favorite-burst::after { content: ''; position: absolute; top: 50%; left: 50%; translate: -50% -50%;
+        width: 4px; height: 4px; border-radius: 50%; color: #ffe1ee;
+        box-shadow: -34px -27px 0 1px, 39px -22px 0 0, 29px 34px 0 0.5px, -42px 18px 0 -0.5px;
+        animation: favorite-spark 640ms ease-out both; }
+      @keyframes favorite-fade { 0%, 100% { opacity: 0; } 15%, 65% { opacity: 1; } }
+      @keyframes favorite-pop { 0% { scale: .55; } 54% { scale: 1.12; } 100% { scale: 1; } }
+      @keyframes favorite-ring { 0% { opacity: .8; scale: .55; } 100% { opacity: 0; scale: 1.5; } }
+      @keyframes favorite-spark {
+        0% { opacity: 0; scale: .45; } 22% { opacity: .95; } 100% { opacity: 0; scale: 1.35; } }
+      @keyframes favorite-hold { from, to { opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) {
+        .favorite-burst { animation-name: favorite-hold; }
+        .favorite-heart { animation: none; }
+        .favorite-burst::before, .favorite-burst::after { display: none; }
+      }
       footer { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
         display: flex; align-items: center; gap: 12px; padding: 5px 7px 5px 16px;
         border: 1px solid #ffffff23; border-radius: 24px; background: #191a20; white-space: nowrap; }
@@ -71,7 +92,7 @@
         --panel: min(clamp(190px, var(--preferred-panel, var(--default-panel)), var(--max-panel)),
                      calc(100% - 2 * var(--edge) - 14px));
       }
-      dialog.details-open .stage { left: calc(var(--edge) + var(--panel) + 14px); }
+      dialog.details-open :is(.stage, .favorite-confirmation) { left: calc(var(--edge) + var(--panel) + 14px); }
       .panel-grip { position: absolute; left: calc(var(--edge) + var(--panel)); top: 12px; bottom: 62px;
         width: 14px; display: grid; place-items: center; cursor: col-resize; touch-action: none; user-select: none; }
       .panel-grip::after { content: ''; width: 3px; height: 38px; border-radius: 4px; background: #ffffff48; }
@@ -120,9 +141,9 @@
       footer button { padding-inline: 9px; }
       @media (max-width: 720px) {
         dialog { --default-panel: 310px; --max-panel: 100vw; }
-        dialog.details-open .stage { left: var(--edge); }
+        dialog.details-open :is(.stage, .favorite-confirmation) { left: var(--edge); }
         footer { flex-wrap: wrap; justify-content: center; width: max-content; }
-        .stage, aside, .panel-grip { bottom: 90px; }
+        .stage, .favorite-confirmation, aside, .panel-grip { bottom: 90px; }
       }
     </style>
     <dialog lang="en" aria-label="Danbooru post viewer">
@@ -142,7 +163,7 @@
         <button class="origin" title="Return to the original search result" hidden></button>
         <button class="details" aria-controls="post-panel">Details</button>
         <button class="fav" title="Add to favorites (F)"></button></footer>
-      <div class="favorite-confirmation" aria-hidden="true"><span>♥</span></div>
+      <div class="favorite-confirmation" aria-hidden="true"></div>
       <output class="feedback" role="status"></output>
       <output class="loading" role="status"></output>
     </dialog>`;
@@ -151,8 +172,7 @@
   const stage = root.querySelector('.stage');
   const status = root.querySelector('.loading');
   const feedback = root.querySelector('.feedback');
-  const favoriteConfirmation = root.querySelector('.favorite-confirmation span');
-  let favoriteAnimation;
+  const favoriteConfirmation = root.querySelector('.favorite-confirmation');
   const link = root.querySelector('footer a');
   const panel = root.querySelector('aside');
   const grip = root.querySelector('.panel-grip');
@@ -687,7 +707,7 @@
     finishResize();
     generation++;
     dialog.close();
-    favoriteAnimation?.cancel();
+    favoriteConfirmation.replaceChildren();
     closing = false;
     stage.replaceChildren();
     for (const id of cache.keys()) discard(id);
@@ -764,16 +784,12 @@
   }
 
   function showFavoriteConfirmation() {
-    favoriteAnimation?.cancel();
-    const keyframes = matchMedia('(prefers-reduced-motion: reduce)').matches
-      ? [{ opacity: 1 }, { opacity: 1 }]
-      : [
-          { opacity: 0, scale: 0.65 },
-          { opacity: 1, scale: 1.14, offset: 0.22 },
-          { opacity: 1, scale: 1, offset: 0.72 },
-          { opacity: 0, scale: 0.95 }
-        ];
-    favoriteAnimation = favoriteConfirmation.animate(keyframes, { duration: 720, easing: 'ease-out' });
+    const burst = element('span', '', 'favorite-burst');
+    burst.append(element('span', '♥', 'favorite-heart'));
+    burst.addEventListener('animationend', event => {
+      if (event.target === burst && !event.pseudoElement) burst.remove();
+    });
+    favoriteConfirmation.replaceChildren(burst);
   }
 
   // Walk links breadth-first. Shared promises let a click use work already in flight.
@@ -839,7 +855,7 @@
 
   async function render() {
     const token = ++generation;
-    favoriteAnimation?.cancel();
+    favoriteConfirmation.replaceChildren();
     const id = currentId();
     const nearby = cards.slice(Math.max(0, index - 1), index + 2).map(card => card.dataset.id);
     stage.querySelector('video')?.pause();
@@ -907,7 +923,7 @@
     if (!id || saving.has(id) || shouldSave === saved.has(id)) return;
     const token = generation;
     saving.set(id, shouldSave);
-    favoriteAnimation?.cancel();
+    favoriteConfirmation.replaceChildren();
     feedback.textContent = '';
     updateFavorite();
     const request = requestFavorite(id, shouldSave);
