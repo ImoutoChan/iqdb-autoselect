@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Danbooru Fullsceen Preiew
+// @name         Danbooru Fullscreen Preview
 // @author       ImoutoChan
-// @version      1.9.3
-// @description  Right-click a thumbnail to browse posts and their related posts in a full-window viewer. Press F to add the current post to your favorites.
+// @version      1.9.4
+// @description  Left-click a thumbnail to browse posts and their related posts in a full-window viewer. Press F to add the current post to your favorites.
 // @match        https://danbooru.donmai.us/*
 // @run-at       document-end
 // @grant        none
@@ -242,8 +242,9 @@
     return x >= imageLeft && x < imageLeft + paintedWidth && y >= imageTop && y < imageTop + paintedHeight ? card : null;
   }
 
-  document.addEventListener('contextmenu', event => {
-    if (dialog.open || event.button !== 2) return;
+  document.addEventListener('click', event => {
+    if (dialog.open || event.button !== 0 || event.detail === 0 ||
+        event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const card = thumbnailAt(event.target, event.clientX, event.clientY);
     if (!card) return;
     cards = [...document.querySelectorAll(CARD)].filter(available);
