@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Danbooru Fullscreen Preview
 // @author       ImoutoChan
-// @version      1.9.4
+// @version      1.9.5
 // @description  Left-click a thumbnail to browse posts and their related posts in a full-window viewer. Press F to add the current post to your favorites.
 // @match        https://danbooru.donmai.us/*
 // @run-at       document-end
@@ -17,6 +17,7 @@
   if (!['/', '/posts', '/posts/'].includes(location.pathname)) return;
 
   const EDGE_WIDTH = 'clamp(26px, 4vw, 72px)';
+  const HISTORY_KEY = 'danbooru-fullscreen-preview';
   const CARD = '#posts .post-preview[data-id]';
   const BLOCKED = '.blacklisted-active, .blacklisted-hidden, .blacklisted-blurred, [hidden]';
 
@@ -197,6 +198,7 @@
   const origin = root.querySelector('.origin');
   const panelCache = new Map();
   let session;
+  let closing = false;
   let preloadPlan;
   let activePreloads = 0;
   const pendingOriginals = new Set();
@@ -247,19 +249,48 @@
         event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const card = thumbnailAt(event.target, event.clientX, event.clientY);
     if (!card) return;
-    cards = [...document.querySelectorAll(CARD)].filter(available);
-    index = cards.indexOf(card);
-    if (index < 0) return;
+    if (!open(card)) return;
     event.preventDefault();
     event.stopPropagation();
+  }, true);
+
+  function open(card, postId = card.dataset.id) {
+    cards = [...document.querySelectorAll(CARD)].filter(available);
+    index = cards.indexOf(card);
+    if (index < 0) return false;
     session = new AbortController();
+    relatedId = postId === card.dataset.id ? null : postId;
     dialog.showModal();
     lastWheel = lastInput = -Infinity;
     wheelSum = 0;
     render();
-  }, true);
+    return true;
+  }
 
   function currentId() { return relatedId ?? cards[index]?.dataset.id; }
+
+  function updateHistory(postId) {
+    const resultId = cards[index].dataset.id;
+    const preview = history.state?.[HISTORY_KEY];
+    if (preview?.resultId === resultId && preview.postId === postId) return;
+    const state = { ...history.state, [HISTORY_KEY]: { resultId, postId } };
+    try {
+      if (preview) history.replaceState(state, '', link.href);
+      else history.pushState(state, '', link.href);
+    } catch (error) {
+      // History updates can be throttled during rapid navigation.
+      if (error.name !== 'SecurityError') throw error;
+    }
+  }
+
+  function restoreHistory() {
+    const preview = history.state?.[HISTORY_KEY];
+    if (preview && dialog.open && cards[index].dataset.id === preview.resultId && currentId() === preview.postId) return;
+    close();
+    if (!preview) return;
+    const card = document.querySelector(CARD + '[data-id="' + CSS.escape(preview.resultId) + '"]');
+    if (!card || !open(card, preview.postId)) location.reload();
+  }
 
   copyId.addEventListener('click', async () => {
     const id = currentId();
@@ -585,7 +616,13 @@
   origin.addEventListener('click', () => { relatedId = null; render(); });
 
   dialog.addEventListener('click', event => {
-    if (event.button === 0 && (event.target === dialog || event.target === stage)) close();
+    if (event.button !== 0 || (event.target !== dialog && event.target !== stage) || closing) return;
+    if (history.state?.[HISTORY_KEY]) {
+      closing = true;
+      history.back();
+    } else {
+      close();
+    }
   });
   stage.addEventListener('mousedown', event => {
     if (event.button === 1 && event.target.matches('img, video')) event.preventDefault();
@@ -616,6 +653,7 @@
     finishResize();
     generation++;
     dialog.close();
+    closing = false;
     stage.replaceChildren();
     for (const id of cache.keys()) discard(id);
     cards = [];
@@ -756,6 +794,7 @@
     stage.replaceChildren();
     root.querySelector('.count').textContent = (index + 1) + ' / ' + cards.length;
     link.href = '/posts/' + id;
+    updateHistory(id);
     link.textContent = '#' + id;
     postId.textContent = id;
     copyId.textContent = 'Copy';
@@ -855,5 +894,7 @@
   }, true);
   dialog.addEventListener('cancel', event => event.preventDefault());
   fav.addEventListener('click', () => setFavorite(!saved.has(currentId())));
+  window.addEventListener('popstate', restoreHistory);
+  window.addEventListener('pageshow', event => { if (event.persisted) restoreHistory(); });
   window.addEventListener('pagehide', close);
 })();
