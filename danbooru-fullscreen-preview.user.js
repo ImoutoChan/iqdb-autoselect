@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Danbooru Fullscreen Preview
 // @author       ImoutoChan
-// @version      1.9.7
+// @version      1.9.8
 // @description  Left-click a thumbnail to browse posts and their related posts in a full-window viewer. Press F to add the current post to your favorites.
 // @match        https://danbooru.donmai.us/*
 // @run-at       document-end
@@ -41,6 +41,9 @@
       .stage > * { display: block; object-fit: contain;
         width: min(100cqw, calc(100cqh * var(--aspect)));
         height: min(100cqh, calc(100cqw / var(--aspect))); }
+      .stage > img:is(.imoutoExtHide, .imoutoExtRelativeHide):not(:hover) {
+        opacity: 0.6; outline: 3px solid red; outline-offset: -3px; }
+      .stage > img.imoutoExtRelativeHide:not(:hover) { outline-color: green; }
       footer { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
         display: flex; align-items: center; gap: 12px; padding: 5px 7px 5px 16px;
         border: 1px solid #ffffff23; border-radius: 24px; background: #191a20; white-space: nowrap; }
