@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Danbooru Fullscreen Preview
 // @author       ImoutoChan
-// @version      1.9.8
+// @version      1.9.9
 // @description  Left-click a thumbnail to browse posts and their related posts in a full-window viewer. Press F to add the current post to your favorites.
 // @match        https://danbooru.donmai.us/*
 // @run-at       document-end
@@ -44,6 +44,12 @@
       .stage > img:is(.imoutoExtHide, .imoutoExtRelativeHide):not(:hover) {
         opacity: 0.6; outline: 3px solid red; outline-offset: -3px; }
       .stage > img.imoutoExtRelativeHide:not(:hover) { outline-color: green; }
+      .favorite-confirmation { position: absolute; inset: 0; display: grid; place-items: center;
+        pointer-events: none; z-index: 1; }
+      .favorite-confirmation span { display: grid; place-items: center; box-sizing: border-box;
+        width: clamp(80px, 12vw, 112px); aspect-ratio: 1; border-radius: 50%; opacity: 0;
+        color: #ffabc6; background: #241621f2; border: 1px solid #ffabc690;
+        box-shadow: 0 0 32px #ff7dac60; font: 700 clamp(48px, 7vw, 66px)/1 "Segoe UI Symbol", system-ui, sans-serif; }
       footer { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
         display: flex; align-items: center; gap: 12px; padding: 5px 7px 5px 16px;
         border: 1px solid #ffffff23; border-radius: 24px; background: #191a20; white-space: nowrap; }
@@ -136,6 +142,7 @@
         <button class="origin" title="Return to the original search result" hidden></button>
         <button class="details" aria-controls="post-panel">Details</button>
         <button class="fav" title="Add to favorites (F)"></button></footer>
+      <div class="favorite-confirmation" aria-hidden="true"><span>♥</span></div>
       <output class="feedback" role="status"></output>
       <output class="loading" role="status"></output>
     </dialog>`;
@@ -144,6 +151,8 @@
   const stage = root.querySelector('.stage');
   const status = root.querySelector('.loading');
   const feedback = root.querySelector('.feedback');
+  const favoriteConfirmation = root.querySelector('.favorite-confirmation span');
+  let favoriteAnimation;
   const link = root.querySelector('footer a');
   const panel = root.querySelector('aside');
   const grip = root.querySelector('.panel-grip');
@@ -678,6 +687,7 @@
     finishResize();
     generation++;
     dialog.close();
+    favoriteAnimation?.cancel();
     closing = false;
     stage.replaceChildren();
     for (const id of cache.keys()) discard(id);
@@ -753,6 +763,19 @@
     fav.textContent = fav.disabled ? 'Saving…' : isSaved ? '♥ Favorited' : '♡ Favorite · F';
   }
 
+  function showFavoriteConfirmation() {
+    favoriteAnimation?.cancel();
+    const keyframes = matchMedia('(prefers-reduced-motion: reduce)').matches
+      ? [{ opacity: 1 }, { opacity: 1 }]
+      : [
+          { opacity: 0, scale: 0.65 },
+          { opacity: 1, scale: 1.14, offset: 0.22 },
+          { opacity: 1, scale: 1, offset: 0.72 },
+          { opacity: 0, scale: 0.95 }
+        ];
+    favoriteAnimation = favoriteConfirmation.animate(keyframes, { duration: 720, easing: 'ease-out' });
+  }
+
   // Walk links breadth-first. Shared promises let a click use work already in flight.
   function enqueueRelatives(plan, ids) {
     for (const id of ids) {
@@ -816,6 +839,7 @@
 
   async function render() {
     const token = ++generation;
+    favoriteAnimation?.cancel();
     const id = currentId();
     const nearby = cards.slice(Math.max(0, index - 1), index + 2).map(card => card.dataset.id);
     stage.querySelector('video')?.pause();
@@ -875,6 +899,7 @@
     } else if (response.status !== 204 && !response.headers.get('content-type')?.includes('json')) {
       throw new Error('Check that you are signed in to Danbooru and try again.');
     }
+    return response.ok;
   }
 
   async function setFavorite(shouldSave) {
@@ -882,12 +907,14 @@
     if (!id || saving.has(id) || shouldSave === saved.has(id)) return;
     const token = generation;
     saving.set(id, shouldSave);
+    favoriteAnimation?.cancel();
     feedback.textContent = '';
     updateFavorite();
     const request = requestFavorite(id, shouldSave);
     const copying = shouldSave ? null : writePostId(id, request);
+    let changed;
     try {
-      await request;
+      changed = await request;
       favoriteRevisions.set(id, (favoriteRevisions.get(id) || 0) + 1);
       if (shouldSave) saved.add(id);
       else saved.delete(id);
@@ -898,7 +925,10 @@
       saving.delete(id);
       updateFavorite(id);
     }
-    if (!copying) return;
+    if (shouldSave) {
+      if (changed && token === generation) showFavoriteConfirmation();
+      return;
+    }
     const copied = await copying;
     if (token !== generation) return;
     copyId.textContent = copied ? 'Copied' : 'Copy failed';
