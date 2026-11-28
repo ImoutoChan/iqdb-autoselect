@@ -2,7 +2,7 @@
 // @name         Danbooru Fullscreen Preview
 // @author       ImoutoChan
 // @icon         https://raw.githubusercontent.com/danbooru/danbooru/refs/heads/master/public/favicon.svg
-// @version      1.9.15
+// @version      1.9.16
 // @description  Left-click a thumbnail to browse posts and their related posts in a full-window viewer. Press F to add the current post to your favorites.
 // @match        https://danbooru.donmai.us/*
 // @run-at       document-end
@@ -67,8 +67,8 @@
         width: 4px; height: 4px; border-radius: 50%; color: #ffe1ee;
         box-shadow: -34px -27px 0 1px, 39px -22px 0 0, 29px 34px 0 0.5px, -42px 18px 0 -0.5px;
         animation: favorite-spark 640ms ease-out both; }
-      @keyframes favorite-fade { 0%, 100% { opacity: 0; } 15%, 65% { opacity: 1; } }
-      @keyframes favorite-pop { 0% { scale: .55; } 54% { scale: 1.12; } 100% { scale: 1; } }
+      @keyframes favorite-fade { 0%, 65% { opacity: 1; } 100% { opacity: 0; } }
+      @keyframes favorite-pop { 0% { scale: .96; } 23% { scale: 1.12; } 100% { scale: 1; } }
       @keyframes favorite-ring { 0% { opacity: .8; scale: .55; } 100% { opacity: 0; scale: 1.5; } }
       @keyframes favorite-spark {
         0% { opacity: 0; scale: .45; } 22% { opacity: .95; } 100% { opacity: 0; scale: 1.35; } }
@@ -805,15 +805,14 @@
   function showFavoriteConfirmation(repeated = false) {
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const alreadyAnimating = favoriteConfirmation.childElementCount > 0;
-    if (reducedMotion || !favoriteConfirmation.querySelector('.favorite-burst')) {
-      const burst = element('span', '', 'favorite-burst');
-      burst.append(element('span', '♥', 'favorite-heart'));
-      burst.addEventListener('animationend', event => {
-        if (event.target === burst && !event.pseudoElement) burst.remove();
-      });
-      if (reducedMotion) favoriteConfirmation.replaceChildren(burst);
-      else favoriteConfirmation.prepend(burst);
-    }
+    const previousBurst = favoriteConfirmation.querySelector('.favorite-burst');
+    const burst = element('span', '', 'favorite-burst');
+    burst.append(element('span', '♥', 'favorite-heart'));
+    burst.addEventListener('animationend', event => {
+      if (event.target === burst && !event.pseudoElement) burst.remove();
+    });
+    if (previousBurst) previousBurst.replaceWith(burst);
+    else favoriteConfirmation.prepend(burst);
     if (!reducedMotion && (alreadyAnimating || repeated)) scatterFavoriteHearts();
   }
 
