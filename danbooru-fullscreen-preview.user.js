@@ -3,7 +3,7 @@
 // @author       ImoutoChan
 // @license      Copyright ImoutoChan
 // @icon         https://raw.githubusercontent.com/danbooru/danbooru/refs/heads/master/public/favicon.svg
-// @version      1.9.17
+// @version      1.9.18
 // @description  Left-click a thumbnail to browse posts and their related posts in a full-window viewer. Press F to add the current post to your favorites.
 // @match        https://danbooru.donmai.us/*
 // @run-at       document-end
@@ -22,6 +22,7 @@
   const HISTORY_KEY = 'danbooru-fullscreen-preview';
   const CARD = '#posts .post-preview[data-id]';
   const THUMBNAIL = 'img.post-preview-image, .post-preview-link img';
+  const NOTE_TAGS = new Set('a b big blockquote br center code div em font h1 h2 h3 h4 h5 h6 hr i li ol p pre rb rp rt rtc ruby s small span strong sub sup tn u ul wbr'.split(' '));
   const BLOCKED = '.blacklisted-active, .blacklisted-hidden, .blacklisted-blurred, [hidden]';
 
   const host = document.createElement('div');
@@ -49,6 +50,25 @@
       .stage-media > img:is(.imoutoExtHide, .imoutoExtRelativeHide):not(:hover) {
         opacity: 0.6; outline: 3px solid red; outline-offset: -3px; }
       .stage-media > img.imoutoExtRelativeHide:not(:hover) { outline-color: green; }
+      .note-layer { position: absolute; inset: 0; pointer-events: none; z-index: 2; contain: paint; }
+      .note-region, .embedded-note { position: absolute; box-sizing: border-box; }
+      .note-region { pointer-events: auto; padding: 0; border-radius: 3px; cursor: help;
+        border: 1px solid #fff2b7c9; background: #fff1aa2d; box-shadow: 0 0 0 1px #27201580; }
+      .note-region:hover, .note-region[aria-expanded="true"] { background: #fff1aa58; border-color: #fff2b7; }
+      .embedded-note { background: #fffdf5; color: #17171a; line-height: 1.25; }
+      .embedded-note > .note-content { display: flex; align-items: center; justify-content: center;
+        width: calc(100% / var(--note-scale, 1));
+        height: calc(100% / var(--note-scale, 1)); scale: var(--note-scale, 1); transform-origin: top left; }
+      .embedded-note a { pointer-events: auto; }
+      .note-popup { position: absolute; z-index: 4; width: max-content; box-sizing: border-box;
+        max-width: min(400px, calc(100% - 16px)); max-height: min(320px, 44vh); overflow: auto;
+        border: 1px solid #e1d6b4; border-radius: 9px; background: #fffdf5; color: #1b1a1e;
+        padding: 8px 11px; box-shadow: 0 6px 22px #0008; color-scheme: light; contain: paint; }
+      .note-content { overflow-wrap: anywhere; white-space: pre-line; }
+      .note-content > :first-child { margin-top: 0; }
+      .note-content > :last-child { margin-bottom: 0; }
+      .note-content .translator-note { margin: .35em 0; font-size: .84em; color: #625d56; }
+      .note-content a { color: #194c91; }
       .favorite-confirmation { position: absolute; inset: 0; display: grid; place-items: center;
         overflow: hidden; container-type: size; pointer-events: none; z-index: 1; }
       .favorite-confirmation > * { grid-area: 1 / 1; }
@@ -164,6 +184,7 @@
     </style>
     <dialog lang="en" aria-label="Danbooru post viewer">
       <div class="stage"><div class="stage-media">
+        <div id="note-layer" class="note-layer" role="group" aria-label="Translation notes" hidden></div>
         <div class="favorite-confirmation" aria-hidden="true"></div>
       </div></div>
       <aside id="post-panel" aria-label="Post details" hidden>
@@ -180,7 +201,9 @@
         <span class="count"></span><a target="_blank" rel="noopener" title="Open post in a new tab"></a>
         <button class="origin" title="Return to the original search result" hidden></button>
         <button class="details" aria-controls="post-panel">Details</button>
+        <button class="notes-toggle" type="button" aria-controls="note-layer" aria-pressed="true" title="Show or hide translation notes (N)" hidden>Notes</button>
         <button class="fav" title="Add to favorites (F)"></button></footer>
+      <div id="note-popup" class="note-popup note-content" role="region" aria-label="Translation" hidden></div>
       <output class="feedback" role="status"></output>
       <output class="loading" role="status"></output>
     </dialog>`;
@@ -188,6 +211,13 @@
   const dialog = root.querySelector('dialog');
   const stage = root.querySelector('.stage');
   const stageMedia = root.querySelector('.stage-media');
+  const noteLayer = root.querySelector('.note-layer');
+  const notePopup = root.querySelector('.note-popup');
+  const notesButton = root.querySelector('.notes-toggle');
+  const noteBodies = new WeakMap();
+  let showNotes = true;
+  let activeNote = null, notePinned = false, noteHideTimer = 0;
+  let noteSampleWidth = 0;
   const status = root.querySelector('.loading');
   const feedback = root.querySelector('.feedback');
   const favoriteConfirmation = root.querySelector('.favorite-confirmation');
@@ -385,10 +415,10 @@
     return node;
   }
 
-  function webUrl(value) {
+  function webUrl(value, base = location.origin) {
     if (!value) return null;
     try {
-      const url = new URL(value, location.origin);
+      const url = new URL(value, base);
       return ['https:', 'http:'].includes(url.protocol) ? url : null;
     } catch { return null; }
   }
@@ -596,6 +626,67 @@
     }
   }
 
+  function copyNoteContent(source, base) {
+    const content = document.createDocumentFragment();
+    for (const child of source.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        content.append(child.textContent);
+        continue;
+      }
+      if (child.nodeType !== Node.ELEMENT_NODE || !NOTE_TAGS.has(child.localName)) continue;
+      const tag = child.localName;
+      const url = tag === 'a' ? webUrl(child.getAttribute('href'), base) : null;
+      const boxAttributes = child.classList.contains('note-box-attributes');
+      const node = element(tag === 'tn' ? 'div' : tag === 'a' && !url ? 'span' : tag);
+      if (tag === 'tn') node.className = 'translator-note';
+      // The server renders note bodies through NoteSanitizer.
+      for (const attribute of ['style', 'title', 'align', 'color', 'size']) {
+        if (child.hasAttribute(attribute) && !(boxAttributes && attribute === 'style')) {
+          node.setAttribute(attribute, child.getAttribute(attribute));
+        }
+      }
+      if (url) {
+        node.href = url.href;
+        node.target = '_blank';
+        node.rel = 'noopener noreferrer';
+      }
+      node.append(copyNoteContent(child, base));
+      content.append(node);
+    }
+    return content;
+  }
+
+  function readNotes(page, id) {
+    const container = page.querySelector('.note-container[data-width][data-height]');
+    if (!container || container.dataset.canHaveNotes === 'false') return null;
+    const width = Number(container.dataset.width);
+    const height = Number(container.dataset.height);
+    if (!(width > 0 && height > 0)) return null;
+    const embedded = page.querySelector('meta[name="post-has-embedded-notes"]')?.content === 'true' ||
+      Boolean(container.querySelector('.embedded-notes'));
+    const sampleWidth = Number(container.dataset.largeWidth) || width;
+    const base = new URL('/posts/' + id, location.origin);
+    const notes = [];
+    for (const article of page.querySelectorAll('#notes > article')) {
+      const [x, y, w, h] = ['x', 'y', 'width', 'height'].map(key => Number(article.dataset[key]));
+      if (![x, y, w, h].every(Number.isFinite) || x < 0 || y < 0 || x >= width || y >= height || w <= 0 || h <= 0) continue;
+      const layer = article.querySelector('.note-box-attributes')?.style;
+      const boxStyle = embedded && layer ? {
+        backgroundColor: layer.backgroundColor,
+        borderRadius: layer.borderRadius,
+        transform: /^rotate\([^()]+\)$/.test(layer.transform) ? layer.transform : '',
+        alignItems: layer.alignItems,
+        justifyContent: layer.justifyContent
+      } : null;
+      notes.push({
+        bounds: { left: x / width, top: y / height, width: Math.min(w, width - x) / width, height: Math.min(h, height - y) / height },
+        content: copyNoteContent(article, base),
+        boxStyle
+      });
+    }
+    return notes.length ? { notes, embedded, sampleWidth } : null;
+  }
+
   function requestPanel(id) {
     if (panelCache.has(id)) return panelCache.get(id);
     const { signal } = session;
@@ -618,7 +709,7 @@
         else saved.delete(id);
         updateFavorite(id);
       }
-      return { content: info, relatives: readRelations(page, id) };
+      return { content: info, relatives: readRelations(page, id), translations: readNotes(page, id) };
     })();
     panelCache.set(id, ready);
     ready.catch(() => { if (panelCache.get(id) === ready) panelCache.delete(id); });
@@ -680,6 +771,121 @@
     }
   }
 
+  function layoutNotes() {
+    if (noteSampleWidth && stageMedia.clientWidth) {
+      noteLayer.style.setProperty('--note-scale', String(stageMedia.clientWidth / noteSampleWidth));
+    }
+    if (!activeNote) return;
+    const anchor = activeNote.getBoundingClientRect();
+    const viewport = dialog.getBoundingClientRect();
+    const gap = 8;
+    const maxX = viewport.width - notePopup.offsetWidth - gap;
+    const maxY = viewport.height - notePopup.offsetHeight - gap;
+    const below = anchor.bottom - viewport.top + gap;
+    const above = anchor.top - viewport.top - notePopup.offsetHeight - gap;
+    const top = below > maxY && above >= gap ? above : below;
+    notePopup.style.left = Math.max(gap, Math.min(maxX, anchor.left - viewport.left)) + 'px';
+    notePopup.style.top = Math.max(gap, Math.min(maxY, top)) + 'px';
+  }
+
+  function hideNote() {
+    clearTimeout(noteHideTimer);
+    activeNote?.setAttribute('aria-expanded', 'false');
+    activeNote = null;
+    notePinned = false;
+    notePopup.hidden = true;
+    notePopup.replaceChildren();
+  }
+
+  function showNote(box) {
+    clearTimeout(noteHideTimer);
+    if (activeNote === box) return;
+    activeNote?.setAttribute('aria-expanded', 'false');
+    activeNote = box;
+    box.setAttribute('aria-expanded', 'true');
+    notePopup.replaceChildren(noteBodies.get(box).cloneNode(true));
+    notePopup.hidden = false;
+    notePopup.scrollTop = 0;
+    layoutNotes();
+  }
+
+  function scheduleNoteHide() {
+    clearTimeout(noteHideTimer);
+    if (notePinned) return;
+    noteHideTimer = setTimeout(() => {
+      if (!notePinned && !notePopup.matches(':hover, :focus-within') && !activeNote?.matches(':hover, :focus-visible')) hideNote();
+    }, 220);
+  }
+
+  function renderNotes(data) {
+    hideNote();
+    noteLayer.replaceChildren();
+    notesButton.hidden = !data;
+    noteLayer.hidden = !data || !showNotes;
+    noteSampleWidth = data?.embedded ? data.sampleWidth : 0;
+    if (!data) return;
+
+    const fragment = document.createDocumentFragment();
+    for (const [index, note] of data.notes.entries()) {
+      const box = data.embedded ? element('div', '', 'embedded-note') : element('button', '', 'note-region');
+      for (const [property, ratio] of Object.entries(note.bounds)) box.style[property] = ratio * 100 + '%';
+      if (data.embedded) {
+        const content = element('div', '', 'note-content');
+        const text = element('div');
+        text.append(note.content.cloneNode(true));
+        content.append(text);
+        if (note.boxStyle) {
+          const { backgroundColor, borderRadius, transform, alignItems, justifyContent } = note.boxStyle;
+          Object.assign(box.style, { backgroundColor, borderRadius, transform });
+          Object.assign(content.style, { alignItems, justifyContent });
+        }
+        box.append(content);
+      } else {
+        box.type = 'button';
+        box.setAttribute('aria-label', 'Translation note ' + (index + 1));
+        box.setAttribute('aria-controls', 'note-popup');
+        box.setAttribute('aria-expanded', 'false');
+        noteBodies.set(box, note.content);
+      }
+      fragment.append(box);
+    }
+    noteLayer.append(fragment);
+    layoutNotes();
+  }
+
+  function toggleNotes() {
+    showNotes = !showNotes;
+    noteLayer.hidden = !showNotes;
+    notesButton.setAttribute('aria-pressed', String(showNotes));
+    if (!showNotes) hideNote();
+  }
+
+  const noteResize = new ResizeObserver(layoutNotes);
+  noteResize.observe(stage);
+  noteResize.observe(stageMedia);
+  noteResize.observe(notePopup);
+  notesButton.addEventListener('click', toggleNotes);
+  noteLayer.addEventListener('pointerover', event => {
+    if (!notePinned && event.pointerType !== 'touch' && event.target.matches('.note-region')) showNote(event.target);
+  });
+  noteLayer.addEventListener('focusin', event => {
+    if (!notePinned && event.target.matches('.note-region')) showNote(event.target);
+  });
+  noteLayer.addEventListener('click', event => {
+    if (!event.target.matches('.note-region')) return;
+    if (notePinned && activeNote === event.target) hideNote();
+    else {
+      showNote(event.target);
+      notePinned = true;
+    }
+  });
+  noteLayer.addEventListener('pointerout', event => {
+    if (event.target === activeNote) scheduleNoteHide();
+  });
+  noteLayer.addEventListener('focusout', scheduleNoteHide);
+  notePopup.addEventListener('pointerleave', scheduleNoteHide);
+  notePopup.addEventListener('focusout', scheduleNoteHide);
+
   details.addEventListener('click', () => { showDetails = !showDetails; updatePanel(); });
   panel.addEventListener('click', event => {
     const tile = event.target.closest('a[data-post-id]');
@@ -690,7 +896,9 @@
   origin.addEventListener('click', () => { relatedId = null; render(); });
 
   dialog.addEventListener('click', event => {
-    if (event.button !== 0 || (event.target !== dialog && event.target !== stage) || closing) return;
+    if (event.button !== 0) return;
+    if (activeNote && !noteLayer.contains(event.target) && !notePopup.contains(event.target)) hideNote();
+    if ((event.target !== dialog && event.target !== stage) || closing) return;
     if (history.state?.[HISTORY_KEY]) {
       closing = true;
       history.back();
@@ -727,6 +935,7 @@
     finishResize();
     generation++;
     dialog.close();
+    renderNotes(null);
     favoriteConfirmation.replaceChildren();
     closing = false;
     stageMedia.querySelector('img, video')?.remove();
@@ -907,6 +1116,7 @@
 
   async function render() {
     const token = ++generation;
+    renderNotes(null);
     favoriteConfirmation.replaceChildren();
     const id = currentId();
     const nearby = cards.slice(Math.max(0, index - 1), index + 2).map(card => card.dataset.id);
@@ -932,7 +1142,12 @@
       await ready;
       if (token !== generation) return;
       const node = cache.get(id).node;
-      if (node instanceof HTMLImageElement) copyImoutoClasses(node);
+      if (node instanceof HTMLImageElement) {
+        copyImoutoClasses(node);
+        requestPanel(id).then(({ translations }) => {
+          if (token === generation) renderNotes(translations);
+        }, () => {});
+      }
       stageMedia.append(node);
       status.textContent = '';
       if (node instanceof HTMLVideoElement) node.play().catch(() => {});
@@ -1015,8 +1230,10 @@
     if (event.ctrlKey) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.composedPath().includes(panel)) {
-      panel.scrollBy(0, (event.deltaY || event.deltaX) * (event.deltaMode === 1 ? 20 : event.deltaMode === 2 ? panel.clientHeight : 1));
+    const path = event.composedPath();
+    const scrollable = path.includes(notePopup) ? notePopup : path.includes(panel) ? panel : null;
+    if (scrollable) {
+      scrollable.scrollBy(0, (event.deltaY || event.deltaX) * (event.deltaMode === 1 ? 20 : event.deltaMode === 2 ? panel.clientHeight : 1));
       return;
     }
     const now = performance.now();
@@ -1033,14 +1250,16 @@
 
   window.addEventListener('keydown', event => {
     if (!dialog.open || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
-    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key) && event.code !== 'KeyF') return;
+    const notesShortcut = event.code === 'KeyN' && !notesButton.hidden;
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key) && event.code !== 'KeyF' && !notesShortcut) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    if (event.code === 'KeyF') { if (!event.repeat || favoriteShown(currentId())) setFavorite(true); }
+    if (notesShortcut) { if (!event.repeat) toggleNotes(); }
+    else if (event.code === 'KeyF') { if (!event.repeat || favoriteShown(currentId())) setFavorite(true); }
     else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') stepFamily(event.key === 'ArrowUp' ? -1 : 1);
     else step(event.key === 'ArrowLeft' ? -1 : 1);
   }, true);
-  dialog.addEventListener('cancel', event => event.preventDefault());
+  dialog.addEventListener('cancel', event => { event.preventDefault(); hideNote(); });
   fav.addEventListener('click', () => setFavorite(!saved.has(currentId())));
   window.addEventListener('popstate', restoreHistory);
   window.addEventListener('pageshow', event => { if (event.persisted) restoreHistory(); });
