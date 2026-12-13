@@ -15,4 +15,4 @@ With Tampermonkey installed, click a script name to install it. For older .js li
 | [Iqdb Autoselect](https://raw.githubusercontent.com/ImoutoChan/iqdb-autoselect/master/iqdb-autoselect.js) | Select the best IQDB match. |
 | [IqdbSearchHotKey](https://raw.githubusercontent.com/ImoutoChan/iqdb-autoselect/master/iqdb-search-hotkey.js) | Hover over an image and press Ctrl+Q to search IQDB. |
 | [Pawchive — Download Originals](https://raw.githubusercontent.com/ImoutoChan/iqdb-autoselect/master/pawchive-download-originals.user.js) | Download original files individually, together or by extension. |
-| [Rule34 md5 над тегами](https://raw.githubusercontent.com/ImoutoChan/iqdb-autoselect/master/rule34-md5.user.js) | Copy a post’s MD5 above the tags. API verification is optional. |
+| [Rule34 MD5 Above Tags](https://raw.githubusercontent.com/ImoutoChan/iqdb-autoselect/master/rule34-md5.user.js) | Copy a post’s MD5 above the tags. API verification is optional. |

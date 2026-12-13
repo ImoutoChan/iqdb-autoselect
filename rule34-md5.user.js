@@ -1,10 +1,11 @@
 // ==UserScript==
-// @name         Rule34 md5 над тегами
+// @name         Rule34 MD5 Above Tags
 // @namespace    imouto-rebirth
-// @version      1.1
+// @version      1.2
+// @author       ImoutoChan
+// @description  Show the file MD5 above the tags, copy it or verify it via the Rule34 API.
 // @updateURL    https://raw.githubusercontent.com/ImoutoChan/iqdb-autoselect/master/rule34-md5.user.js
 // @downloadURL  https://raw.githubusercontent.com/ImoutoChan/iqdb-autoselect/master/rule34-md5.user.js
-// @description  Показывает md5 файла поста rule34.xxx над списком тегов и кнопку «копировать». Без API берёт хеш из имён файлов на странице; при сохранённых ключах сверяет с полем hash из базы rule34 через dapi.
 // @match        https://rule34.xxx/*
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -98,7 +99,7 @@
                 try {
                     payload = JSON.parse(response.responseText);
                 } catch {
-                    reject(new Error('не JSON (ключи не приняты?)'));
+                    reject(new Error('Invalid JSON (check your API credentials)'));
                     return;
                 }
 
@@ -109,14 +110,14 @@
 
                 const post = Array.isArray(payload) ? payload[0] : payload;
                 if (!post) {
-                    reject(new Error('пост не найден'));
+                    reject(new Error('Post not found'));
                     return;
                 }
 
                 resolve((post.hash || post.md5 || '').toLowerCase());
             },
-            onerror: () => reject(new Error('запрос не прошёл (CORS/сеть)')),
-            ontimeout: () => reject(new Error('таймаут')),
+            onerror: () => reject(new Error('Request failed (CORS or network error)')),
+            ontimeout: () => reject(new Error('Request timed out')),
         });
     });
 
@@ -139,19 +140,19 @@
         }
 
         const matches = dbHash === pageHash;
-        line.textContent = `база: ${dbHash} ${matches ? '✓' : '⚠ не совпал'}`;
+        line.textContent = `Database: ${dbHash} ${matches ? '✓' : '⚠ mismatch'}`;
         line.style.color = matches ? '#2c6e2c' : '#a12626';
         line.style.fontWeight = matches ? 'normal' : 'bold';
         return line;
     };
 
     const showCredentialsDialog = (onSaved) => {
-        const userId = window.prompt('rule34 user_id (7 цифр) — страница account&s=options', store.get('r34md5.userId', ''));
+        const userId = window.prompt('rule34 user_id (7 digits) — page account&s=options', store.get('r34md5.userId', ''));
         if (userId === null) {
             return;
         }
 
-        const apiKey = window.prompt('rule34 api_key (128 символов)', store.get('r34md5.apiKey', ''));
+        const apiKey = window.prompt('rule34 api_key (128 characters)', store.get('r34md5.apiKey', ''));
         if (!apiKey) {
             return;
         }
@@ -170,13 +171,13 @@
         panel.style.cssText = 'margin:0 0 8px;padding:4px 5px;border:1px solid #999;background:#f6f6f6;font-size:11px';
 
         const title = document.createElement('div');
-        title.textContent = 'md5 файла';
+        title.textContent = 'File MD5';
         title.style.cssText = 'font-size:10px;opacity:.7';
         panel.appendChild(title);
 
         const value = document.createElement('div');
         value.style.cssText = 'font:11px/1.35 monospace;word-break:break-all;user-select:all';
-        value.textContent = pageHash || 'не найден на странице';
+        value.textContent = pageHash || 'Not found on this page';
         if (!pageHash) {
             value.style.color = '#a12626';
         }
@@ -184,9 +185,9 @@
 
         const actions = document.createElement('div');
         if (pageHash) {
-            const copyButton = makeButton('копировать', 'Скопировать md5 в буфер', async () => {
-                copyButton.textContent = (await copyText(pageHash)) ? '✓ скопировано' : 'не вышло';
-                window.setTimeout(() => { copyButton.textContent = 'копировать'; }, 1500);
+            const copyButton = makeButton('Copy', 'Copy MD5 to clipboard', async () => {
+                copyButton.textContent = (await copyText(pageHash)) ? '✓ Copied' : 'Copy failed';
+                window.setTimeout(() => { copyButton.textContent = 'Copy'; }, 1500);
             });
             actions.appendChild(copyButton);
         }
@@ -194,7 +195,7 @@
         if (hashes.length > 1) {
             const warning = document.createElement('div');
             warning.style.cssText = 'font-size:10px;color:#a12626;margin-top:3px';
-            warning.textContent = `на странице ${hashes.length} разных хешей: ${hashes.join(', ')}`;
+            warning.textContent = `Found ${hashes.length} distinct hashes on this page: ${hashes.join(', ')}`;
             panel.appendChild(warning);
         }
 
@@ -222,7 +223,7 @@
             } catch (error) {
                 const line = document.createElement('div');
                 line.style.cssText = 'font-size:10px;color:#a12626;margin-top:4px';
-                line.textContent = `по API: ${error.message}`;
+                line.textContent = `API: ${error.message}`;
                 renderDb(line);
             }
         };
@@ -240,8 +241,8 @@
         const hasCredentials = store.get('r34md5.userId', '') && store.get('r34md5.apiKey', '');
         if (typeof GM_xmlhttpRequest === 'function') {
             actions.appendChild(hasCredentials
-                ? makeButton('по API', 'Сверить хеш из базы rule34 (поле hash)', () => refresh(false))
-                : makeButton('сверить по API', 'Нужны user_id и api_key из account&s=options', () => refresh(false)));
+                ? makeButton('Check via API', 'Compare with the Rule34 database hash', () => refresh(false))
+                : makeButton('Check via API', 'Requires user_id and api_key from account&s=options', () => refresh(false)));
         }
 
         return panel;
@@ -265,6 +266,6 @@
 
     const panel = buildPanel();
     if (!insertPanel(panel)) {
-        console.warn('[rule34 md5] не найден блок тегов, панель не вставлена');
+        console.warn('[rule34 md5] Tag list not found. Skipping the MD5 panel');
     }
 })();

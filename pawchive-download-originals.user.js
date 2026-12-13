@@ -1,10 +1,11 @@
 // ==UserScript==
 // @name         Pawchive — Download Originals
 // @namespace    urn:pawchive-download-originals
-// @version      1.1.1
+// @version      1.1.2
+// @author       ImoutoChan
+// @description  Download original Pawchive files individually, together or by extension.
 // @updateURL    https://raw.githubusercontent.com/ImoutoChan/iqdb-autoselect/master/pawchive-download-originals.user.js
 // @downloadURL  https://raw.githubusercontent.com/ImoutoChan/iqdb-autoselect/master/pawchive-download-originals.user.js
-// @description  Save original files from a Pawchive post individually, all at once or by extension.
 // @match        https://pawchive.pw/*
 // @run-at       document-idle
 // @noframes
@@ -112,7 +113,7 @@
 
     function requestFile(url) {
         return new Promise((resolve, reject) => {
-            const rejectHttp = status => reject(new Error(status ? `HTTP ${status}` : 'Ошибка сети или доступ к хосту запрещён'));
+            const rejectHttp = status => reject(new Error(status ? `HTTP ${status}` : 'Network error or host access denied'));
             GM_xmlhttpRequest({
                 method: 'GET',
                 url: url.href,
@@ -126,19 +127,19 @@
                         return;
                     }
                     if (response.finalUrl && !originalUrl(response.finalUrl)) {
-                        reject(new Error('Недопустимый конечный адрес файла'));
+                        reject(new Error('Invalid final file URL'));
                         return;
                     }
                     if (!response.response) {
-                        reject(new Error('Сервер вернул пустой ответ'));
+                        reject(new Error('The server returned an empty response'));
                         return;
                     }
                     const disposition = (response.responseHeaders || '').match(/^content-disposition:\s*([^\r\n]*)/im)?.[1] || '';
                     resolve({ blob: response.response, disposition });
                 },
                 onerror: response => rejectHttp(response?.status),
-                ontimeout: () => reject(new Error('Истекло время ожидания')),
-                onabort: () => reject(new Error('Загрузка прервана'))
+                ontimeout: () => reject(new Error('Request timed out')),
+                onabort: () => reject(new Error('Download aborted'))
             });
         });
     }
@@ -148,7 +149,7 @@
         const filename = name || responseFilename(disposition) || nameFromUrl(url);
         const isHtml = /^(?:text\/html|application\/xhtml\+xml)\b/i.test(blob.type);
         if (!filename || (isHtml && !/^\s*attachment\b/i.test(disposition))) {
-            throw new Error('Сервер не вернул файл');
+            throw new Error('The server did not return a file');
         }
 
         const link = document.createElement('a');
@@ -166,26 +167,26 @@
     async function downloadFiles(button, selection, suffix, previousFailures) {
         const files = selection.filter(([key]) => !previousFailures || previousFailures.has(key));
         if (files.length === 0) {
-            button.textContent = selection.length ? `Скачать${suffix}` : 'Оригиналы не найдены';
+            button.textContent = selection.length ? `Download${suffix}` : 'No originals found';
             button.title = '';
             return null;
         }
 
         const failed = new Map();
         for (const [index, [key, file]] of files.entries()) {
-            button.textContent = `Скачиваю${suffix} ${index + 1} из ${files.length}…`;
+            button.textContent = `Downloading${suffix} ${index + 1} of ${files.length}…`;
             try {
                 await downloadFile(file);
             } catch (error) {
                 const name = file.name || nameFromUrl(file.url);
                 // Extension errors may contain the full URL, including a temporary signature.
-                const reason = String(error?.message || 'Ошибка загрузки').replace(/https?:\/\/\S+/gi, '[адрес скрыт]');
+                const reason = String(error?.message || 'Download failed').replace(/https?:\/\/\S+/gi, '[URL hidden]');
                 const detail = `${name} (${file.url.hostname}) — ${reason}`;
                 failed.set(key, detail);
                 console.warn('[Pawchive Download Originals]', detail);
             }
         }
-        button.textContent = failed.size ? `Повторить${suffix} (${failed.size})` : `Скачать${suffix}`;
+        button.textContent = failed.size ? `Retry${suffix} (${failed.size})` : `Download${suffix}`;
         button.title = [...failed.values()].slice(0, 5).join('\n');
         return failed.size ? failed : null;
     }
@@ -194,7 +195,7 @@
         const post = header.closest('article, .post') || header.closest('main') || document;
         const row = document.createElement('div');
         row.setAttribute('role', 'group');
-        row.setAttribute('aria-label', 'Скачать файлы поста');
+        row.setAttribute('aria-label', 'Download post files');
         row.style.cssText = 'display: flex; flex-wrap: wrap; align-items: center; align-self: start; gap: .35rem; max-width: 100%; margin-top: .4em;';
         const buttons = new Map();
         let busy = false;
@@ -205,7 +206,7 @@
             let failures = null;
             button.type = 'button';
             if (!extension) button.id = BUTTON_ID;
-            button.textContent = `Скачать${suffix}`;
+            button.textContent = `Download${suffix}`;
             button.style.cssText = [
                 'display: inline-flex', 'align-items: center', 'flex: 0 0 auto', 'width: max-content', 'max-width: 100%',
                 'height: auto', 'min-height: 0', 'font: inherit', 'font-size: .875rem', 'line-height: 1.25', 'color: inherit',
