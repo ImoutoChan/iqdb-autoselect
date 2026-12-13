@@ -11,7 +11,7 @@ With Tampermonkey installed, click a script name to install it. For older .js li
 | [Danbooru Hide Saved](https://raw.githubusercontent.com/ImoutoChan/iqdb-autoselect/master/danbooru-hide-saved-posts.user.js) | Hide saved posts on Danbooru. |
 | [DanbooruAutoFullsize](https://raw.githubusercontent.com/ImoutoChan/iqdb-autoselect/master/danbooru-auto-fullsize.js) | Load full-size images on Danbooru. |
 | [YandereAutoFullsize](https://raw.githubusercontent.com/ImoutoChan/iqdb-autoselect/master/yandere-auto-fullsize.js) | Load full-size images on Yande.re. |
-| [Favorite F HotKey](https://raw.githubusercontent.com/ImoutoChan/iqdb-autoselect/master/yandere-favorite-hotkey.js) | Press F to favorite the current Yande.re post. |
+| [Favorite F HotKey](https://raw.githubusercontent.com/ImoutoChan/iqdb-autoselect/master/yandere-favorite-hotkey.user.js) | Press F to favorite the current Yande.re post. |
 | [Iqdb Autoselect](https://raw.githubusercontent.com/ImoutoChan/iqdb-autoselect/master/iqdb-autoselect.js) | Select the best IQDB match. |
 | [IqdbSearchHotKey](https://raw.githubusercontent.com/ImoutoChan/iqdb-autoselect/master/iqdb-search-hotkey.js) | Hover over an image and press Ctrl+Q to search IQDB. |
 | [Pawchive — Download Originals](https://raw.githubusercontent.com/ImoutoChan/iqdb-autoselect/master/pawchive-download-originals.user.js) | Download original files individually, together or by extension. |
